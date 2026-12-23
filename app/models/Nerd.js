@@ -1,3 +1,4 @@
+// One company with all its data as a JSON text in details. Collection nerds
 // grab the mongoose module
 var mongoose = require('mongoose');
 
