@@ -5,7 +5,7 @@ angular.module('NerdCtrl', []).controller('NerdController', function($scope, $ht
 	$scope.search = function() {
 		$scope.tagline = 'Fake Duck Duck Go';
 	};
-	$http.get("http://localhost:8080/api/nerds")
+	$http.get("/api/nerds")
 		.then(function(response) {
 			$scope.companies = []
 		
@@ -27,7 +27,6 @@ angular.module('NerdCtrl', []).controller('NerdController', function($scope, $ht
 						tag1 = response.data[1][i].company;
 						var display = "https://techcrunch.com/tag/" + tag1 + "/"
 						url1 = $sce.trustAsResourceUrl(display)
-						console.log(JSON.parse(response.data[0][j].details)["website"])
 						prediction1 = ""
 
 						if (response.data[1][i].prediction == 1) {
