@@ -1,3 +1,4 @@
+// One prediction: the name of the company and 1 for IPO or 0 for acquired. Collection geeks
 var mongoose = require('mongoose');
 
 // define our nerd model
