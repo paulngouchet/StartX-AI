@@ -1,3 +1,4 @@
+// Search page. It always answers IPO, the model is not called
 angular.module('GeekCtrl', []).controller('GeekController', function($scope,  $sce) {
 
 	$scope.tagline = 'The square root of life is pi!';
@@ -11,6 +12,7 @@ angular.module('GeekCtrl', []).controller('GeekController', function($scope,  $s
 
 	$scope.search = function() {
 
+		// Not connected to the database yet
 		$scope.name = $scope.to_search
 		$scope.prediction = "IPO"
 

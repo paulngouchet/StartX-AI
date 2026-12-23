@@ -1,3 +1,4 @@
+// Prediction page: every company with IPO or ACQUIRED and its techcrunch page
 angular.module('NerdCtrl', []).controller('NerdController', function($scope, $http, $sce) {
 
 	//$scope.tagline = 'Nothing beats a pocket protector!';
@@ -22,6 +23,7 @@ angular.module('NerdCtrl', []).controller('NerdController', function($scope, $ht
 
 
 
+	// Only works on the computer where the server is running
 	$http.get("http://localhost:8080/api/nerds")
 		.then(function(response) {
 
@@ -35,6 +37,7 @@ angular.module('NerdCtrl', []).controller('NerdController', function($scope, $ht
 
 			//console.log("looping1")
 
+			// First version of the loop below, not used
 			/*for(var geek = 0 ; geek < response.data[1].length ; geek++)
 			{
 
@@ -142,6 +145,7 @@ angular.module('NerdCtrl', []).controller('NerdController', function($scope, $ht
 
 
 
+			// response.data[0] are the companies, response.data[1] the predictions, matched by name
 			for(var i = 0 ; i < response.data[1].length ; i++)
 			{
 
@@ -187,6 +191,7 @@ angular.module('NerdCtrl', []).controller('NerdController', function($scope, $ht
 
 								//url1 = $sce.trustAsResourceUrl(JSON.parse(response.data[0][j].details)["website"])
 
+								// Page of techcrunch about the company, shown in the iframe
 								var display = "https://techcrunch.com/tag/" + tag1 + "/"
 
 								url1 = $sce.trustAsResourceUrl(display)
@@ -196,6 +201,7 @@ angular.module('NerdCtrl', []).controller('NerdController', function($scope, $ht
 								console.log(JSON.parse(response.data[0][j].details)["website"])
 								prediction1 = ""
 
+								// 1 is ipo, all the rest is acquired
 								if (response.data[1][i].prediction == 1) {
 									prediction1 = "IPO"
 								} else {
