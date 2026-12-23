@@ -1,3 +1,4 @@
+// Calls to the api, not used by the controllers. Only get exists on the server
 angular.module('NerdService', []).factory('Nerd', ['$http', function($http) {
 
 
