@@ -1,4 +1,6 @@
+// All the routes: prepare the data and predict, read the results, give the page
 module.exports = function(app){
+	// The files are Nerd.js and Geek.js with a capital, this only works on a mac or windows
 	var Nerd = require('./models/nerd');
 	var Geek = require('./models/geek');
 	// server routes ===========================================================
@@ -6,6 +8,8 @@ module.exports = function(app){
 	// authentication routes
 	// frontend routes =========================================================
 	// route to handle all angular requests
+	// GET /api/nerds/file does everything again: read the 4 files, write file4.csv, train the svm, save the predictions
+	// Each call adds the same companies one more time in the database
 	app.get('/api/nerds/file', function(req, res) {
 		// load data  ==================================================================================================================
 		var json2csv = require('json2csv').parse;
@@ -14,8 +18,10 @@ module.exports = function(app){
 		var fs = require("fs");
 		var data_company = []
 		
+		// Read one file of companies, each element is itself a JSON text, and save the companies having all the features
 		function data_exit(file){
 			fs.readFile(file, function (err, data){
+				// The 4 files are not in the repo, so this stops the server on every other computer
 				if (err) throw err;
 				
 				json_data = data.toString()
@@ -25,6 +31,7 @@ module.exports = function(app){
 				for (var i = 0; i < arrayLength; i++){
 					to_save = json_data[i]
 					json_data_1 = JSON.parse(to_save)
+					// Companies with a missing feature are not used
 					if(json_data_1["mattermark_score"]!= null && json_data_1["employees"] != null && json_data_1["website_uniques"] != null && json_data_1["total_funding"] != null && json_data_1["business_models"] != null ){
 						console.log("was called 1")
 						var user = new Nerd({
@@ -35,6 +42,7 @@ module.exports = function(app){
 							console.log(results._id);
 						});
 						console.log("getting here 1 ?")
+						// The features used by the model, only the first business model is kept
 						json0 = {name:json_data_1["name"], stage: json_data_1["stage"], mattermark_score: parseInt(json_data_1["mattermark_score"]), employees: parseInt(json_data_1["employees"]), website_uniques: parseInt(json_data_1["website_uniques"]),total_funding: parseInt(json_data_1["total_funding"]), business_models: json_data_1["business_models"][0]}
 						json_csv.push(json0)
 					}
@@ -42,11 +50,13 @@ module.exports = function(app){
 			});
 
 		}
+			// Paths of my old computer
 			data_exit('/Users/pngouche/Documents/startup_success/app/filterData.txt')
 			data_exit('/Users/pngouche/Documents/startup_success/app/exited_ipo.txt')
 			data_exit('/Users/pngouche/Documents/startup_success/app/exited_acquired.txt')
 			data_exit('/Users/pngouche/Documents/startup_success/app/big_startups_info.txt')
 
+			// 3 seconds for the 4 files to be read, then the csv is written even if nothing was read
 			setTimeout(function writing() {
 				var to_write = json_csv
 				jsonexport(to_write,function(err, csv){
@@ -70,6 +80,7 @@ module.exports = function(app){
 			var csv = require('csv-array');
 			console.log("loading prediction 4?")
 			
+			// Read the csv and split it: exited companies to train, the others to predict. Uber and Coinbase are kept for the prediction
 			async function generate_data(file){
 				var training_data = []
 				var testing_data = []
@@ -83,7 +94,9 @@ module.exports = function(app){
 						single_input = []
 						one_train = []
 						one_train_plus = []
+						// Label of the training, 0 is acquired and 1 is ipo
 						if((json_data_1["stage"] == "exited (acquired)" || json_data_1["stage"] == "exited (ipo)" ) && json_data_1["name"] != "Uber" && json_data_1["name"] != "Coinbase" ){
+							// Divided by the biggest value of the data to stay near 0 and 1, last feature is 1 for B2B
 							single_input.push(parseFloat(json_data_1["mattermark_score"])/608)
 							single_input.push(parseFloat(json_data_1["employees"])/61162)
 							single_input.push(parseFloat(json_data_1["website_uniques"])/24617874)
@@ -117,6 +130,7 @@ module.exports = function(app){
 								single_input.push(0)
 							}
 							one_train.push(single_input)
+							// This 0 is not used for the prediction
 							one_train.push(0)
 							one_train_plus.push(one_train, json_data_1["name"] )
 							testing_data.push(one_train_plus)
@@ -126,12 +140,15 @@ module.exports = function(app){
 					}
 			});
 
+			// The csv is not read yet here, the two lists are filled later during the 1 second of data_to_be_used
 			data_svm.push(training_data)
 			data_svm.push(testing_data)
 			return data_svm
 		}
 
+		// Svm with the default settings, it tries several values and keeps the best
 		var clf = new svm.CSVC();
+		// Train the svm, then save one prediction per company
 		async function ai(to_predict){
 			var train_final =  []
 			var test_final = []
@@ -143,6 +160,7 @@ module.exports = function(app){
 			}
 			var i = 0
 			clf.train(train_final).done(function (){
+				// Predicting the companies of the training too, they are always easier
 				train_final.forEach(function(ex){
 					var prediction = clf.predictSync(ex[0]);
 					var user = new Geek({
@@ -154,6 +172,7 @@ module.exports = function(app){
 				i++
 			});
 			var c = 0
+			// The companies that did not exit yet
 			test_final.forEach(function(ex){
 				var prediction = clf.predictSync(ex[0]);
 				// use mongoose to get all nerds in the database
@@ -180,6 +199,7 @@ module.exports = function(app){
 	
 //)
 
+	// Wait 1 second for the csv, then train
 	async function data_to_be_used(){
 		var data_1 = await generate_data("file4.csv")
 		setTimeout(function print(){
@@ -188,6 +208,7 @@ module.exports = function(app){
 
 	}
 			
+	// Wait 5 seconds, file4.csv must be written before
 	setTimeout(function output(){
 		data_to_be_used()
 	}, 5000)
@@ -195,6 +216,7 @@ module.exports = function(app){
 	// load data  ==================================================================================================================
 });
 
+// GET /api/nerds gives a list with 2 lists: the companies, then the predictions
 app.get('/api/nerds', function(req, res){
 	console.log("was called")
 	// use mongoose to get all nerds in the database
@@ -206,6 +228,7 @@ app.get('/api/nerds', function(req, res){
 			nerd_geek.push(geeks)
 			// if there is an error retrieving, send the error.
 			// nothing after res.send(err) will execute
+			// err is the one of the geeks, an error on the nerds is not seen
 			if (err)
 				res.send(err);
 			res.json(nerd_geek); // return all nerds in JSON format
@@ -213,6 +236,7 @@ app.get('/api/nerds', function(req, res){
 	});
 });
 
+// Everything else gives the page, angular chooses the view
 app.get('*', function(req, res) {
 	res.sendfile('./public/index.html');
 });
