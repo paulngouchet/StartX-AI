@@ -1,220 +1,133 @@
 module.exports = function(app){
-	var Nerd = require('./models/nerd');
-	var Geek = require('./models/geek');
+	// Same capital as the files, if not it does not start on linux
+	var Nerd = require('./models/Nerd');
+	var Geek = require('./models/Geek');
+	var svm = require('./svm');
+	var admin = require('./adminCheck');
+	var path = require('path');
+	var fs = require('fs').promises;
+	var jsonexport = require('jsonexport');
+	var csv = require('csv-array');
+
+	var CSV_FILE = path.join(__dirname, '../file4.csv');
+	var training = false; // only one training at a time
+
+	// Save one company or one prediction. The same name is updated, before each run added all of them again
+	function save_one(Model, company, values){
+		return Model.updateOne({company: company}, {$set: values}, {upsert: true});
+	}
+
+	// Reads one file of mattermark, a list of companies where each one is a json text. Returns the lines for the csv
+	async function data_exit(file){
+		var json_csv = [];
+		var json_data = JSON.parse(await fs.readFile(file, 'utf8'));
+		for (var i = 0; i < json_data.length; i++){
+			var company = JSON.parse(json_data[i]);
+			// Keeps the companies having the 5 features
+			if (company["mattermark_score"] != null && company["employees"] != null && company["website_uniques"] != null && company["total_funding"] != null && company["business_models"] != null){
+				await save_one(Nerd, company["name"], {details: json_data[i]});
+				json_csv.push({name: company["name"], stage: company["stage"], mattermark_score: parseInt(company["mattermark_score"]), employees: parseInt(company["employees"]), website_uniques: parseInt(company["website_uniques"]), total_funding: parseInt(company["total_funding"]), business_models: company["business_models"][0]});
+			}
+		}
+		return json_csv;
+	}
+
+	// Writes file4.csv again from the 4 files. They are not in the repo, so most of the time the csv is kept
+	async function write_csv(){
+		var files = ['filterData.txt', 'exited_ipo.txt', 'exited_acquired.txt', 'big_startups_info.txt'];
+		var json_csv = [];
+		try {
+			for (var i = 0; i < files.length; i++)
+				json_csv = json_csv.concat(await data_exit(path.join(__dirname, files[i])));
+		} catch (err) {
+			// With a missing file we keep the file4.csv we already have, it was replaced by an empty one
+			if (err.code !== 'ENOENT') throw err;
+			return console.log('using the file4.csv already here');
+		}
+		if (json_csv.length === 0) return console.log('no company in the 4 files, file4.csv is kept');
+		// A second file first, so a stop in the middle does not lose the csv
+		await fs.writeFile(CSV_FILE + '.tmp', await jsonexport(json_csv));
+		await fs.rename(CSV_FILE + '.tmp', CSV_FILE);
+	}
+
+	// The 5 features of a company, divided by the biggest value of the data
+	function features(company){
+		return [
+			parseFloat(company["mattermark_score"])/608,
+			parseFloat(company["employees"])/61162,
+			parseFloat(company["website_uniques"])/24617874,
+			parseFloat(company["total_funding"])/96627980,
+			company["business_models"] == "B2B" ? 1 : 0
+		];
+	}
+
+	// Splits the csv: exited companies to train (0 acquired, 1 ipo), the others to predict
+	async function generate_data(){
+		await fs.access(CSV_FILE);
+		var companies = await new Promise(function(resolve){ csv.parseCSV(CSV_FILE, resolve); });
+		var data = {to_train: [], to_predict: []};
+		for (var i = 0; i < companies.length; i++){
+			var company = companies[i];
+			// Only added when the company is not there: with file4.csv alone the page had nothing to show
+			await Nerd.updateOne({company: company["name"]}, {$setOnInsert: {details: JSON.stringify(company)}}, {upsert: true});
+			var row = {name: company["name"], input: features(company), target: company["stage"] == "exited (ipo)" ? 1 : 0};
+			var exited = company["stage"] == "exited (acquired)" || company["stage"] == "exited (ipo)";
+			if (exited && company["name"] != "Uber" && company["name"] != "Coinbase") data.to_train.push(row);
+			else data.to_predict.push(row);
+		}
+		return data;
+	}
+
+	// Trains the svm and saves one prediction per company.
+	// Building an svm because of lack of enough data to use a neural network, i will get back to it if i have at least 1000 samples per category (3)
+	async function ai(data){
+		var predict = await svm.train(
+			data.to_train.map(function(row){ return row.input; }),
+			data.to_train.map(function(row){ return row.target; })
+		);
+		var all = data.to_train.concat(data.to_predict);
+		for (var i = 0; i < all.length; i++)
+			await save_one(Geek, all[i].name, {prediction: predict(all[i].input)});
+	}
+
 	// server routes ===========================================================
-	// handle things like api calls
-	// authentication routes
-	// frontend routes =========================================================
-	// route to handle all angular requests
-	app.get('/api/nerds/file', function(req, res) {
-		// load data  ==================================================================================================================
-		var json2csv = require('json2csv').parse;
-		var jsonexport = require('jsonexport');
-		var json_csv = []
-		var fs = require("fs");
-		var data_company = []
-		
-		function data_exit(file){
-			fs.readFile(file, function (err, data){
-				if (err) throw err;
-				
-				json_data = data.toString()
-				json_data = JSON.parse(json_data)
-				var arrayLength = json_data.length;
-				
-				for (var i = 0; i < arrayLength; i++){
-					to_save = json_data[i]
-					json_data_1 = JSON.parse(to_save)
-					if(json_data_1["mattermark_score"]!= null && json_data_1["employees"] != null && json_data_1["website_uniques"] != null && json_data_1["total_funding"] != null && json_data_1["business_models"] != null ){
-						console.log("was called 1")
-						var user = new Nerd({
-							company:  json_data_1["name"],
-							details: to_save
-						});
-						user.save(function (err, results){
-							console.log(results._id);
-						});
-						console.log("getting here 1 ?")
-						json0 = {name:json_data_1["name"], stage: json_data_1["stage"], mattermark_score: parseInt(json_data_1["mattermark_score"]), employees: parseInt(json_data_1["employees"]), website_uniques: parseInt(json_data_1["website_uniques"]),total_funding: parseInt(json_data_1["total_funding"]), business_models: json_data_1["business_models"][0]}
-						json_csv.push(json0)
-					}
-				}				
-			});
-
-		}
-			data_exit('/Users/pngouche/Documents/startup_success/app/filterData.txt')
-			data_exit('/Users/pngouche/Documents/startup_success/app/exited_ipo.txt')
-			data_exit('/Users/pngouche/Documents/startup_success/app/exited_acquired.txt')
-			data_exit('/Users/pngouche/Documents/startup_success/app/big_startups_info.txt')
-
-			setTimeout(function writing() {
-				var to_write = json_csv
-				jsonexport(to_write,function(err, csv){
-					if(err) return console.log(err);
-					fs.writeFile('./file4.csv', csv, function(err){
-						if (err) throw err;
-						console.log('file saved');
-					});
-				});
-				console.log("loading prediction 10?")
-			}, 3000)
-		
-			console.log("loading prediction 6?")
-			// Building an svm because of lack of enough data to use a neural network, i will get back to it if i have at least 1000 samples per category (3)
-			var svm = require('node-svm');
-			var input = []
-			var target = []
-			var one_train_plus = []
-			var features = []
-			console.log("loading prediction 7?")
-			var csv = require('csv-array');
-			console.log("loading prediction 4?")
-			
-			async function generate_data(file){
-				var training_data = []
-				var testing_data = []
-				var data_svm = []
-				csv.parseCSV(file, function(data){
-					json_data = JSON.stringify(data)
-					json_data  =  JSON.parse(json_data)
-					arrayLength = json_data.length
-					for(var i = 0 ; i < arrayLength ; i++){
-						json_data_1 = json_data[i]
-						single_input = []
-						one_train = []
-						one_train_plus = []
-						if((json_data_1["stage"] == "exited (acquired)" || json_data_1["stage"] == "exited (ipo)" ) && json_data_1["name"] != "Uber" && json_data_1["name"] != "Coinbase" ){
-							single_input.push(parseFloat(json_data_1["mattermark_score"])/608)
-							single_input.push(parseFloat(json_data_1["employees"])/61162)
-							single_input.push(parseFloat(json_data_1["website_uniques"])/24617874)
-							single_input.push(parseFloat(json_data_1["total_funding"])/96627980)
-							if(json_data_1["business_models"] == "B2B" ){
-								single_input.push(1)
-							}
-							else{
-								single_input.push(0)
-							}	
-							one_train.push(single_input)
-							if(json_data_1["stage"] == "exited (acquired)"){
-								one_train.push(0)
-							}
-							else {
-								one_train.push(1)
-							}
-
-							one_train_plus.push(one_train, json_data_1["name"] )
-							training_data.push(one_train_plus)
-						}
-						else{
-							single_input.push(parseFloat(json_data_1["mattermark_score"])/608)
-							single_input.push(parseFloat(json_data_1["employees"])/61162)
-							single_input.push(parseFloat(json_data_1["website_uniques"])/24617874)
-							single_input.push(parseFloat(json_data_1["total_funding"])/96627980)
-							if(json_data_1["business_models"] == "B2B" ){
-								single_input.push(1)
-							}
-							else{
-								single_input.push(0)
-							}
-							one_train.push(single_input)
-							one_train.push(0)
-							one_train_plus.push(one_train, json_data_1["name"] )
-							testing_data.push(one_train_plus)
-
-						}
-
-					}
-			});
-
-			data_svm.push(training_data)
-			data_svm.push(testing_data)
-			return data_svm
-		}
-
-		var clf = new svm.CSVC();
-		async function ai(to_predict){
-			var train_final =  []
-			var test_final = []
-			for(var a = 0 ; a < to_predict[0].length ; a++){
-				train_final.push(to_predict[0][a][0])
-			}
-			for(var b = 0 ; b < to_predict[1].length ; b++){
-				test_final.push(to_predict[1][b][0])
-			}
-			var i = 0
-			clf.train(train_final).done(function (){
-				train_final.forEach(function(ex){
-					var prediction = clf.predictSync(ex[0]);
-					var user = new Geek({
-					company:  to_predict[0][i][1],
-					prediction: prediction
-					});
-					user.save(function (err, results){
-				});
-				i++
-			});
-			var c = 0
-			test_final.forEach(function(ex){
-				var prediction = clf.predictSync(ex[0]);
-				// use mongoose to get all nerds in the database
-				var user = new Geek({
-					company:  to_predict[1][c][1],
-					prediction: prediction
-				});
-				
-				user.save(function (err, results){
-					console.log(results._id);
-				});
-				if(prediction == 1)
-					console.log("IPO");
-				else if(prediction == 0){
-					console.log("ACQUIRED");
-				}
-				c++
-			});
+	// Trains again, a POST with the secret of adminCheck.js
+	app.post('/api/nerds/file', admin, async function(req, res) {
+		if (training) return res.status(409).send("A training is already running");
+		training = true;
+		try {
+			await write_csv();
+			await ai(await generate_data());
 			res.send("done");
-		});
-
-	}
-
-	
-//)
-
-	async function data_to_be_used(){
-		var data_1 = await generate_data("file4.csv")
-		setTimeout(function print(){
-			ai(data_1)
-		}, 1000)
-
-	}
-			
-	setTimeout(function output(){
-		data_to_be_used()
-	}, 5000)
-
-	// load data  ==================================================================================================================
-});
-
-app.get('/api/nerds', function(req, res){
-	console.log("was called")
-	// use mongoose to get all nerds in the database
-	console.log("getting here ?")
-	var nerd_geek = []
-	Nerd.find(function(err, nerds){
-		Geek.find(function(err, geeks){
-			nerd_geek.push(nerds)
-			nerd_geek.push(geeks)
-			// if there is an error retrieving, send the error.
-			// nothing after res.send(err) will execute
-			if (err)
-				res.send(err);
-			res.json(nerd_geek); // return all nerds in JSON format
-		})
+		} catch (err) {
+			console.error('Training:', err);
+			res.status(500).send("The training did not work");
+		} finally {
+			training = false;
+		}
 	});
-});
 
-app.get('*', function(req, res) {
-	res.sendfile('./public/index.html');
-});
+	// Companies and predictions for the page. The details of mattermark are not sent, the page does not show them
+	app.get('/api/nerds', async function(req, res){
+		try {
+			var nerds = await Nerd.find({}, {company: 1, _id: 0});
+			var geeks = await Geek.find({}, {company: 1, prediction: 1, _id: 0});
+			res.json([nerds, geeks]);
+		} catch (err) {
+			console.error('Reading:', err.message);
+			res.status(500).send("Can not read the companies");
+		}
+	});
+
+	// frontend routes =========================================================
+	// An unknown api address is an error, not the page
+	app.use('/api', function(req, res){
+		res.status(404).send("Not found");
+	});
+
+	// route to handle all angular requests
+	app.get('*', function(req, res) {
+		res.sendFile(path.join(__dirname, '../public/index.html'));
+	});
 
 };
