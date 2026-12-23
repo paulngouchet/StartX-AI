@@ -1,3 +1,4 @@
+// Which view and controller for each url
 angular.module('appRoutes', []).config(['$routeProvider', '$locationProvider', function($routeProvider, $locationProvider) {
 
 	$routeProvider
